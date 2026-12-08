@@ -12,6 +12,9 @@ struct RegionSelection: Sendable {
 final class RegionSelector {
     private var windows: [SelectionWindow] = []
     private var continuation: CheckedContinuation<RegionSelection?, Never>?
+    /// The app that was frontmost before the overlays took focus; it gets focus back when they close
+    /// so the app being recorded doesn't sit inactive (and pause on resign-active) for the whole take.
+    private var previousApp: NSRunningApplication?
 
     var isActive: Bool { continuation != nil }
 
@@ -32,6 +35,8 @@ final class RegionSelector {
                 windows.append(window)
                 window.orderFrontRegardless()
             }
+            let frontmost = NSWorkspace.shared.frontmostApplication
+            previousApp = frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : frontmost
             NSApp.activate(ignoringOtherApps: true)
             windows.first { $0.suggestedRect != nil }?.makeKey()
             if NSApp.keyWindow == nil { windows.first?.makeKey() }
@@ -53,6 +58,11 @@ final class RegionSelector {
     private func finish(_ result: RegionSelection?) {
         for w in windows { w.orderOut(nil) }
         windows.removeAll()
+        if let app = previousApp, !app.isTerminated {
+            NSApp.yieldActivation(to: app)
+            app.activate()
+        }
+        previousApp = nil
         let cont = continuation
         continuation = nil
         cont?.resume(returning: result)
